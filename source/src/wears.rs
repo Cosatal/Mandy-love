@@ -1511,13 +1511,6 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
                 lead.skin_retry.store(0, Relaxed);
             }
         }
-        // The naked look, made and its files asked for ahead of the key (every 120th frame while
-        // there is none), so that the game has them when the key is pressed.
-        if lead.index == 0 && TICKS.load(Relaxed) % 120 == 0 && lead.wearing() && !lead.naked.load(Relaxed) && lead.naked_look.load(Relaxed) == 0 {
-            if let Some(look) = lead.naked_made() {
-                ask_files(lead.number.load(Relaxed) as u32, look as usize);
-            }
-        }
         // The naked look, refused while its files loaded: asked again, every fifth frame.
         let left = lead.naked_retry.load(Relaxed);
         if left > 0 {
