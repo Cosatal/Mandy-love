@@ -171,6 +171,10 @@ pub struct Lead {
     /// game took another path in the prison (seen 2026-12-08: her tank top after the mugshot, not
     /// the orange jumpsuit she keeps when built in the character's own look).
     merge_hold: AtomicBool,
+    /// A Lucia's-clothes look put on again a moment later, its files loaded by then (seen
+    /// 2026-12-08: the diner's grey hoodie, eaba8bc0:a03cdd16, showed as the prison's orange top,
+    /// eaba8bc0:9ed83011, which the look made in its place no longer held): look, when, times left.
+    merge_redo: Mutex<Option<(usize, std::time::Instant, u8)>>,
     /// The character's body, head and hair the last Lucia's-clothes look was put together on.
     merge_base: Mutex<Pieces>,
     merge_stale: AtomicBool,
@@ -210,6 +214,7 @@ impl Lead {
             merge_made: Mutex::new(Vec::new()),
             merge_current: AtomicUsize::new(0),
             merge_hold: AtomicBool::new(false),
+            merge_redo: Mutex::new(None),
             merge_base: Mutex::new(Vec::new()),
             merge_stale: AtomicBool::new(false),
             merge_busy: AtomicBool::new(false),
@@ -1242,6 +1247,9 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
             lead.files_this_session(look);
             if lead.merge_made.lock().is_ok_and(|m| m.iter().any(|l| l.1 as u64 == look)) {
                 lead.merge_current.store(look as usize, Relaxed);
+                if let Ok(mut redo) = lead.merge_redo.lock() {
+                    *redo = Some((look as usize, std::time::Instant::now() + std::time::Duration::from_millis(1500), 2));
+                }
             }
             wears_said(lead, if wearing { "dressed in the other look" } else { "dressed in their own default look" }, regs.rdx, regs.rcx, regs.ret);
             regs.rdx = look;
@@ -1396,6 +1404,19 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
             lead.skin_retry.store(left - 1, Relaxed);
             if left % 10 == 0 && lead.skin_worn.load(Relaxed) && lead.dress_player(lead.look.load(Relaxed), "the base skin, again") {
                 lead.skin_retry.store(0, Relaxed);
+            }
+        }
+        // A Lucia's-clothes look, put on again while it is still the one she wears.
+        let due = lead.merge_redo.lock().ok().and_then(|mut r| match *r {
+            Some((look, at, left)) if std::time::Instant::now() >= at => {
+                *r = (left > 1).then(|| (look, at + std::time::Duration::from_millis(2500), left - 1));
+                Some(look)
+            }
+            _ => None,
+        });
+        if let Some(look) = due {
+            if lead.wearing() && lead.merge_current.load(Relaxed) == look {
+                lead.dress_player(look, "the Lucia's-clothes look, again (its files loaded by now)");
             }
         }
         let key = settings::character(lead.index).key;
