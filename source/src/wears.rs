@@ -175,6 +175,9 @@ pub struct Lead {
     /// 2026-12-08: the diner's grey hoodie, eaba8bc0:a03cdd16, showed as the prison's orange top,
     /// eaba8bc0:9ed83011, which the look made in its place no longer held): look, when, times left.
     merge_redo: Mutex<Option<(usize, std::time::Instant, u8)>>,
+    /// "Naked" switched on with its key, and the look made for it this session.
+    naked: AtomicBool,
+    naked_look: AtomicUsize,
     /// The character's body, head and hair the last Lucia's-clothes look was put together on.
     merge_base: Mutex<Pieces>,
     merge_stale: AtomicBool,
@@ -215,6 +218,8 @@ impl Lead {
             merge_current: AtomicUsize::new(0),
             merge_hold: AtomicBool::new(false),
             merge_redo: Mutex::new(None),
+            naked: AtomicBool::new(false),
+            naked_look: AtomicUsize::new(0),
             merge_base: Mutex::new(Vec::new()),
             merge_stale: AtomicBool::new(false),
             merge_busy: AtomicBool::new(false),
@@ -698,6 +703,17 @@ impl Lead {
         if asked.is_some() && self.merge_made.lock().is_ok_and(|m| m.iter().any(|l| mem::u64(l.1) == asked)) {
             return None;
         }
+        // "Naked": every outfit the game asks for is the naked look, but for one piece it adds
+        // on top (a bag, kind 1), which is left to it.
+        if self.index == 0 && self.naked.load(Relaxed) && !mem::u8(appearance as usize + 8).is_some_and(|k| k & 0xf == 1) {
+            let naked = self.naked_look.load(Relaxed);
+            if naked != 0 && asked == mem::u64(naked) {
+                return None;
+            }
+            if let Some(look) = self.naked_made() {
+                return Some(look);
+            }
+        }
         if composed {
             let mode = settings::wardrobe(self.index);
             if mode != Wardrobe::Off {
@@ -823,15 +839,57 @@ impl Lead {
         if let Ok(mut b) = self.merge_base.lock() {
             *b = base.clone();
         }
-        if base.is_empty() || clothes.is_empty() || self.merge_busy.swap(true, Relaxed) {
+        if base.is_empty() || clothes.is_empty() {
             return None;
+        }
+        let all: Pieces = unknown.iter().chain(base.iter()).chain(wearable.iter()).copied().collect();
+        let (look, count) = self.compose(&all, filed);
+        let out = look.map_or([0u8; 12], |l| {
+            let mut b = [0u8; 12];
+            mem::bytes(l, &mut b);
+            b
+        });
+        let made = look.is_some();
+        let first = self.merge_said.lock().is_ok_and(|mut s| {
+            let new = !s.contains(&(id, filed)) && s.len() < 4096;
+            if new {
+                s.push((id, filed));
+            }
+            new
+        });
+        if first {
+            say(format_args!(
+                "{} wears: Lucia's clothes: her outfit id {id:#010x} filed {filed:#010x} has {} pieces, {} of them her body; {} of the worn look + {} clothes put together into {} pieces: {}; the clothes: {}",
+                self.name,
+                pieces.len(),
+                pieces.len() - clothes.len(),
+                base.len(),
+                clothes.len(),
+                count,
+                if made { format!("the look made is {:02x?}", &out[..]) } else { "no look came of it, the worn look is put on".to_string() },
+                shown(&clothes)
+            ));
+        }
+        let look = look?;
+        if let Ok(mut m) = self.merge_made.lock() {
+            m.push((key, look));
+        }
+        Some(look as u64)
+    }
+
+    /// A look made by the game's composer from `pieces`, in that order (for one place, the
+    /// game keeps the piece added last), and its count of pieces. `filed`: the hash given to
+    /// a look the composer leaves without one.
+    fn compose(&self, pieces: &[(u32, u32)], filed: u32) -> (Option<usize>, u32) {
+        if self.merge_busy.swap(true, Relaxed) {
+            return (None, 0);
         }
         let c = composer();
         let mut out = Sixteen([0; 16]);
         let (place, blocks) = (Sixteen([0; 16]), [[0u8; 32]; 2]);
         let mut count = 0u32;
-        // SAFETY: as in `base_skin`: on the game's own thread, at a request to dress the lead,
-        // under the game's lock for its composer, with states that are ours.
+        // SAFETY: as in `base_skin`: on the game's own thread, under the game's lock for its
+        // composer, with states that are ours.
         unsafe {
             (c.lock)(c.the_lock);
             // A state of its own for every outfit, kept for the session: emptying a state does
@@ -846,6 +904,7 @@ impl Lead {
                     if let Ok(mut made) = self.merge_made.lock() {
                         made.clear();
                     }
+                    self.naked_look.store(0, Relaxed);
                 }
                 let (mut fresh, mut reused) = (0u32, 0u8);
                 if states.len() < 64 {
@@ -854,7 +913,7 @@ impl Lead {
                 if fresh != 0 && fresh != u32::MAX {
                     states.push(fresh);
                     (c.clear)(fresh);
-                    for piece in unknown.iter().chain(base.iter()).chain(wearable.iter()) {
+                    for piece in pieces {
                         let pair = [piece.0, piece.1];
                         (c.add)(pair.as_ptr(), fresh, 0, 0);
                     }
@@ -872,36 +931,33 @@ impl Lead {
             (c.unlock)(c.the_lock);
         }
         self.merge_busy.store(false, Relaxed);
-        let made = out.0[..8] != [0u8; 8];
-        let first = self.merge_said.lock().is_ok_and(|mut s| {
-            let new = !s.contains(&(id, filed)) && s.len() < 4096;
-            if new {
-                s.push((id, filed));
-            }
-            new
-        });
-        if first {
-            say(format_args!(
-                "{} wears: Lucia's clothes: her outfit id {id:#010x} filed {filed:#010x} has {} pieces, {} of them her body; {} of the worn look + {} clothes put together into {} pieces: {}; the clothes: {}",
-                self.name,
-                pieces.len(),
-                pieces.len() - clothes.len(),
-                base.len(),
-                clothes.len(),
-                count,
-                if made { format!("the look made is {:02x?}", &out.0[..12]) } else { "no look came of it, the worn look is put on".to_string() },
-                shown(&clothes)
-            ));
-        }
-        if !made {
-            return None;
+        if out.0[..8] == [0u8; 8] {
+            return (None, count);
         }
         let look: &'static mut [u8; 16] = Box::leak(Box::new([0u8; 16]));
         look[..12].copy_from_slice(&out.0[..12]);
-        let look = look.as_ptr() as usize;
-        if let Ok(mut m) = self.merge_made.lock() {
-            m.push((key, look));
+        (Some(look.as_ptr() as usize), count)
+    }
+
+    /// "Naked" (`NAKED_KEY`, F6): the character's look without any of its
+    /// clothing, as the Modmee Character Editor's Naked switch takes clothes off (Z-ROX's
+    /// tables: credit KLVS and Z-ROX). Made once a session.
+    fn naked_made(&self) -> Option<u64> {
+        let have = self.naked_look.load(Relaxed);
+        if have != 0 && !self.merge_stale.load(Relaxed) {
+            return Some(have as u64);
         }
+        // Not in the tables but clothing to the game (Modmee's naked.inc).
+        const MORE_CLOTHING: [u32; 3] = [0x016a_3a89, 0xd4e2_c10d, 0x0800_6a1c];
+        let bare: Pieces = self.wearing_pieces.lock().ok()?.iter().filter(|p| !zrox::is_wearable(p.0) && !MORE_CLOTHING.contains(&p.0)).copied().collect();
+        if bare.is_empty() {
+            return None;
+        }
+        let filed = self.filed.load(Relaxed) as u32;
+        let (look, count) = self.compose(&bare, filed);
+        say(format_args!("{} wears: naked: {} pieces of the worn look kept, no clothing: {}", self.name, count, if look.is_some() { "made" } else { "could not be made" }));
+        let look = look?;
+        self.naked_look.store(look, Relaxed);
         Some(look as u64)
     }
 
@@ -1325,6 +1381,12 @@ unsafe extern "C" fn build_entered(regs: *mut Regs) {
         }
         return;
     }
+    let naked = lead.naked_look.load(Relaxed) as u64;
+    if wearing && lead.index == 0 && lead.naked.load(Relaxed) && naked != 0 {
+        wears_said(lead, "built in the naked look (a copy of her, for a cutscene)", regs.rdx, 0, regs.ret);
+        regs.rdx = naked;
+        return;
+    }
     let current = lead.merge_current.load(Relaxed) as u64;
     if wearing && current != 0 && lead.index == 0 && settings::lucia_clothes() && !lead.merge_stale.load(Relaxed) {
         wears_said(lead, "built in the Lucia's-clothes look she wears now (a copy of her, for a cutscene)", regs.rdx, 0, regs.ret);
@@ -1387,6 +1449,42 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
     }
 }
 
+/// The key that switches "Naked" on and off.
+const NAKED_KEY: i32 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F6 as i32;
+static NAKED_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// "Naked", from the every-frame hook: a press of `NAKED_KEY` while the game's window is in
+/// front takes Mandy's clothes off, the next one puts the outfit she wore back on.
+fn naked_key(lead: &Lead) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: plain Win32 queries.
+    let down = unsafe { GetAsyncKeyState(NAKED_KEY) } as u16 & 0x8000 != 0;
+    if NAKED_KEY_DOWN.swap(down, Relaxed) || !down {
+        return;
+    }
+    let mut pid = 0u32;
+    // SAFETY: as above; `pid` is ours.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    if pid != std::process::id() || !lead.wearing() {
+        return;
+    }
+    if !lead.naked.load(Relaxed) {
+        let Some(look) = lead.naked_made() else { return };
+        lead.naked.store(true, Relaxed);
+        say(format_args!("{} wears: naked on (F6)", lead.name));
+        lead.dress_player(look as usize, "the naked look");
+    } else {
+        lead.naked.store(false, Relaxed);
+        let back = match lead.merge_current.load(Relaxed) {
+            0 => lead.look.load(Relaxed),
+            current => current,
+        };
+        say(format_args!("{} wears: naked off (F6)", lead.name));
+        lead.dress_player(back, "the outfit she wore");
+    }
+}
+
 /// Before the game's every-frame removal of peds, on its own thread: acts on a change of a
 /// lead's character or look, or of the mod on/off.
 unsafe extern "C" fn tick(_regs: *mut Regs) {
@@ -1396,6 +1494,7 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
     if IN_TICK.swap(true, Relaxed) {
         return;
     }
+    naked_key(&LEADS[0]);
     for lead in &LEADS {
         // The base skin, made a moment ago and not taken in that frame: asked again, every
         // tenth frame, until it is taken or the count runs out.
@@ -1415,7 +1514,7 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
             _ => None,
         });
         if let Some(look) = due {
-            if lead.wearing() && lead.merge_current.load(Relaxed) == look {
+            if lead.wearing() && !lead.naked.load(Relaxed) && lead.merge_current.load(Relaxed) == look {
                 lead.dress_player(look, "the Lucia's-clothes look, again (its files loaded by now)");
             }
         }
