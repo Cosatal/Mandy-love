@@ -939,7 +939,7 @@ impl Lead {
         (Some(look.as_ptr() as usize), count)
     }
 
-    /// "Naked" (`NAKED_KEY`, F6): the character's look without any of its
+    /// "Naked" (`NAKED_KEY`, =): the character's look without any of its
     /// clothing, as the Modmee Character Editor's Naked switch takes clothes off (Z-ROX's
     /// tables: credit KLVS and Z-ROX). Made once a session.
     fn naked_made(&self) -> Option<u64> {
@@ -1449,8 +1449,8 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
     }
 }
 
-/// The key that switches "Naked" on and off.
-const NAKED_KEY: i32 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F6 as i32;
+/// The key that switches "Naked" on and off: `=` (the OEM plus key, `=` on AZERTY and QWERTY).
+const NAKED_KEY: i32 = windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_OEM_PLUS as i32;
 static NAKED_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 
 /// "Naked", from the every-frame hook: a press of `NAKED_KEY` while the game's window is in
@@ -1472,7 +1472,7 @@ fn naked_key(lead: &Lead) {
     if !lead.naked.load(Relaxed) {
         let Some(look) = lead.naked_made() else { return };
         lead.naked.store(true, Relaxed);
-        say(format_args!("{} wears: naked on (F6)", lead.name));
+        say(format_args!("{} wears: naked on (=)", lead.name));
         lead.dress_player(look as usize, "the naked look");
     } else {
         lead.naked.store(false, Relaxed);
@@ -1480,7 +1480,7 @@ fn naked_key(lead: &Lead) {
             0 => lead.look.load(Relaxed),
             current => current,
         };
-        say(format_args!("{} wears: naked off (F6)", lead.name));
+        say(format_args!("{} wears: naked off (=)", lead.name));
         lead.dress_player(back, "the outfit she wore");
     }
 }
