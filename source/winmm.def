@@ -182,3 +182,5 @@ EXPORTS
     waveOutSetVolume=vs_exp_178 @180
     waveOutUnprepareHeader=vs_exp_179 @181
     waveOutWrite=vs_exp_180 @182
+    vise_plugin_init
+    vise_plugin_shutdown

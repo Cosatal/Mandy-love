@@ -6,7 +6,15 @@
 
 Mandy Love is a Mandy-only build of the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) alpha 2.0 by Sweet-Victory. All the hard work (the hooks that dress Lucia as another character, Swap places) is theirs; this build keeps only Mandy and starts with her on.
 
-**Works with:** the Xbox version of the game, **1.0.2.1** only, on a larp runner (LarpCity, CNF and other larp builds that load `winmm.dll` next to `larp.exe`). No game files are included; you need your own copy.
+**Works with:** the Xbox version of the game, **1.0.2.1** only, on any runner:
+
+| Runner | How it loads |
+|---|---|
+| **Any runner with [VISE](https://github.com/letilav0/VISE)** (VIctory, ReVIctory, Vesper, LARPSLOP, Foxhound, OceanDrive, Ignition, CNF, LarpCity, GIMZZY/Causeway, Darner...) | `mandy-love.asi` in VISE's `plugins` folder |
+| **larp runners** (LarpCity, CNF, GIMZZY/Causeway, larp-amd...) | `winmm.dll` next to `larp.exe` |
+| **Darner** | `mandy-love.dll` in Darner's `mods` folder |
+
+The mod finds the game in memory by itself, so it does not depend on the runner. No game files are included; you need your own copy.
 
 ## What it does
 
@@ -19,18 +27,24 @@ Mandy Love is a Mandy-only build of the [Protagonist Swap Mod](https://github.co
 ## Install
 
 1. Download this repository (green **Code** button, **Download ZIP**) and unzip it.
-2. Drag your larp folder (the one with `series-x.cmd`) onto **`Install.cmd`**. Or double-click it and paste the folder's path.
-   By hand: copy `mod\winmm.dll` into the larp folder's `bin`, next to `larp.exe`.
+2. Drag your runner's folder (the one with its exe, or its `bin` folder) onto **`Install.cmd`**. Or double-click it and paste the folder's path. It picks the way in by itself: VISE first if it is installed there, else `larp.exe`, else `darner.exe`.
 3. Start the game as usual and load your save.
 4. **Save, then load that save once.** After the change, the game's wardrobe only dresses Mandy after one load.
 
-**Darner:** copy `mod\winmm.dll` into `%LOCALAPPDATA%\darner\mods` and rename it `protagonist-swap.dll`.
+**By hand** (`mod\winmm.dll` and `mod\mandy-love.asi` are the same file under two names):
+
+- **VISE:** copy `mod\mandy-love.asi` into the `plugins` folder next to `vise_core.dll`.
+- **larp:** copy `mod\winmm.dll` next to `larp.exe` (in `bin\` for CNF and LarpCity).
+- **Darner:** copy `mod\mandy-love.asi` into `%LOCALAPPDATA%\darner\mods` and rename it `mandy-love.dll`.
+- **Another runner without VISE:** install [VISE](https://github.com/letilav0/VISE) into it first, then use the VISE way.
+
+Installed twice (as `winmm.dll` and as a VISE plugin, say), only the first copy runs; the log says so. `protagonist-swap.ini` and `protagonist-swap.log` are next to the copy that runs.
 
 Only one mod can sit next to `larp.exe` as `winmm.dll`. Do not use it with the full Protagonist Swap Mod, The Vicky Mod or Menyoo's "Wear Appearance Mode": they change the same things.
 
 ## Settings (optional)
 
-At the first start the mod writes `protagonist-swap.ini` next to `winmm.dll`. It is read again every second while the game runs: edit, save, it applies.
+At the first start the mod writes `protagonist-swap.ini` next to its own file (`winmm.dll`, `mandy-love.asi` or `mandy-love.dll`). It is read again every second while the game runs: edit, save, it applies.
 
 | Line | What it does |
 |---|---|
@@ -46,11 +60,11 @@ A save made as Mandy keeps her clothes as Lucia's outfit. Before deleting the fi
 1. Set `mod = off` in `protagonist-swap.ini`.
 2. Save the game, then load that save once.
 3. Play as Lucia and as Jason once each, then save again and quit.
-4. Delete `winmm.dll` (and `protagonist-swap.ini`).
+4. Delete the mod's file (`winmm.dll`, `mandy-love.asi` or `mandy-love.dll`) and `protagonist-swap.ini`.
 
 ## Problems
 
-Send `protagonist-swap.log` (next to `winmm.dll`). A good start says:
+Send `protagonist-swap.log` (next to the mod's file). A good start says:
 
 ```
 Protagonist Swap alpha 2.0 (Mandy-only build: Mandy in place of Lucia, no menu) loaded as winmm.dll
@@ -58,7 +72,9 @@ game found at 0x... (game_scarlett_master.exe 1.0.2.1)
 5 hooks placed (dress, build, repeat filter, session, every frame)
 ```
 
-Tested so far: it loads and places its hooks on LarpCity v1.2.4 (NVIDIA). The upstream mod's known issues apply too: see its [README](https://github.com/Sweet-Victory/protagonist-swap-mod#known-issues).
+As a VISE plugin, the first line is `loaded by VISE as a plugin`, then `... loaded from a mods folder`.
+
+Tested so far, on LarpCity v1.2.4 (NVIDIA): as `winmm.dll`, Mandy in place of Lucia in game; as a VISE 0.3.1 plugin, it loads and places its hooks. Other runners: tell us. The upstream mod's known issues apply too: see its [README](https://github.com/Sweet-Victory/protagonist-swap-mod#known-issues).
 
 ## Build from source
 
@@ -67,7 +83,7 @@ cd source
 cargo build --release
 ```
 
-The output `source\target\release\protagonist_swap.dll` is `mod\winmm.dll`. What changed from upstream is listed in `source\README.txt`.
+The output `source\target\release\protagonist_swap.dll` is `mod\winmm.dll` and `mod\mandy-love.asi`. What changed from upstream is listed in `source\README.txt`.
 
 ## Licence and credits
 
@@ -85,16 +101,16 @@ GPL-3.0-or-later (see `LICENSE`), like the mod it comes from. The complete sourc
 
 C'est une version « Mandy seule » du [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) alpha 2.0 de Sweet-Victory. Tout le gros du travail est le leur ; cette version ne garde que Mandy et l'active d'office.
 
-**Pour :** la version Xbox du jeu en **1.0.2.1**, sur un runner larp (LarpCity, CNF...). Aucun fichier du jeu n'est fourni.
+**Pour :** la version Xbox du jeu en **1.0.2.1**, sur n'importe quel runner : tous ceux qui ont [VISE](https://github.com/letilav0/VISE) (VIctory, ReVIctory, Vesper, LARPSLOP, CNF, LarpCity, Causeway, Darner...), les larp (`winmm.dll` à côté de `larp.exe`) et Darner (dossier `mods`). Aucun fichier du jeu n'est fourni.
 
 **Installation**
 
 1. Télécharge ce dépôt (**Code**, **Download ZIP**) et décompresse-le.
-2. Glisse ton dossier larp (celui avec `series-x.cmd`) sur **`Install.cmd`**. À la main : copie `mod\winmm.dll` dans `bin\`, à côté de `larp.exe`.
+2. Glisse le dossier de ton runner (celui avec son exe, ou son dossier `bin`) sur **`Install.cmd`**. Il choisit tout seul : VISE s'il est installé, sinon `larp.exe`, sinon `darner.exe`. Un autre runner sans VISE : installe d'abord VISE dedans.
 3. Lance le jeu, charge ta save, **sauvegarde puis recharge une fois** pour que la garde-robe habille Mandy.
 
-**Réglages** dans `protagonist-swap.ini` (créé au premier lancement, relu chaque seconde) : `lucia_look` (tenue de Mandy, 0 à 8), `wardrobe` (on/off), `swap_places` (on/off), `mod = off` pour retrouver Lucia.
+**Réglages** dans `protagonist-swap.ini`, à côté du fichier du mod (créé au premier lancement, relu chaque seconde) : `lucia_look` (tenue de Mandy, 0 à 8), `wardrobe` (on/off), `swap_places` (on/off), `mod = off` pour retrouver Lucia.
 
-**Désinstaller** : `mod = off`, sauvegarde, recharge, joue Lucia et Jason une fois chacun, sauvegarde, puis supprime `winmm.dll`. Sinon ta save garde les vêtements de Mandy.
+**Désinstaller** : `mod = off`, sauvegarde, recharge, joue Lucia et Jason une fois chacun, sauvegarde, puis supprime le fichier du mod (`winmm.dll`, `mandy-love.asi` ou `mandy-love.dll`). Sinon ta save garde les vêtements de Mandy.
 
 **Un problème ?** Envoie `protagonist-swap.log`.

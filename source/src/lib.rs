@@ -39,7 +39,8 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemDirectoryW};
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
-use windows_sys::Win32::System::Threading::{CreateThread, GetCurrentProcess, GetCurrentProcessId};
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
 const VERSION: &str = "alpha 2.0 (Mandy-only build: Mandy in place of Lucia, no menu)";
@@ -68,11 +69,59 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *
             // functions must be in place now. Windows' winmm.dll needs nothing unusual to load.
             bind_real();
         }
+        // One copy per process: installed twice (winmm.dll and a VISE plugin, say), the second
+        // stays off instead of hooking the game a second time.
+        let name: Vec<u16> = format!("Local\\MandyLove-{}", GetCurrentProcessId()).encode_utf16().chain([0]).collect();
+        let mutex = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if !mutex.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+            log("another copy of the mod is already running in this game: this one stays off");
+            return TRUE;
+        }
         // The thread starts once the loader lock is released.
         CreateThread(std::ptr::null(), 0, Some(worker), std::ptr::null(), 0, std::ptr::null_mut());
     }
     TRUE
 }
+
+/// VISE plugin entry (VISE C ABI 1.1, sdk/include/vise.h), so that VISE loads this DLL from its
+/// `plugins` folder as `mandy-love.asi` on any runner VISE supports. The mod needs nothing from
+/// VISE: DllMain has already started it; this only tells VISE who it is and to keep it loaded.
+#[repr(C)]
+pub struct ViseStrView {
+    data: *const u8,
+    len: usize,
+}
+
+#[repr(C)]
+pub struct VisePluginInfo {
+    size: u32,
+    abi_major: u16,
+    abi_minor: u16,
+    name: ViseStrView,
+    version: ViseStrView,
+    author: ViseStrView,
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn vise_plugin_init(_host: *const c_void, info: *mut VisePluginInfo) -> i32 {
+    if info.is_null() {
+        return 1; // VISE_ERR_INVALID_ARG
+    }
+    let view = |s: &'static str| ViseStrView { data: s.as_ptr(), len: s.len() };
+    *info = VisePluginInfo {
+        size: std::mem::size_of::<VisePluginInfo>() as u32,
+        abi_major: 1,
+        abi_minor: 1,
+        name: view("mandy-love"),
+        version: view(VERSION),
+        author: view("Cosatal, from Sweet-Victory's Protagonist Swap Mod"),
+    };
+    log("loaded by VISE as a plugin");
+    0 // VISE_OK
+}
+
+#[no_mangle]
+pub extern "C" fn vise_plugin_shutdown(_host: *const c_void) {}
 
 /// Fills `VS_SLOTS` from Windows' own winmm.dll, by full path (so not this DLL again).
 unsafe fn bind_real() {

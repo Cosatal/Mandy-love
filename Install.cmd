@@ -1,10 +1,14 @@
 @echo off
-rem Installs Mandy Love for a larp runner (LarpCity, CNF...): copies mod\winmm.dll next to larp.exe.
-rem Drag your larp folder (or larp.exe) onto this script, or run it and paste the folder's path.
+rem Installs Mandy Love. Drag your runner's folder (or its exe) onto this script, or run it and paste the path.
+rem It finds the right way in, in this order:
+rem   1. VISE installed there (vise_core.dll): copies mod\mandy-love.asi into its plugins folder (any runner VISE supports);
+rem   2. a larp runner (larp.exe: LarpCity, CNF, GIMZZY/Causeway, larp-amd...): copies mod\winmm.dll next to larp.exe;
+rem   3. Darner (darner.exe): copies mod\mandy-love.asi as mandy-love.dll into %LOCALAPPDATA%\darner\mods.
 rem Nothing else is changed. To remove the mod, read "Removing the mod" in README.md first.
 setlocal
-set "FROM=%~dp0mod\winmm.dll"
-if not exist "%FROM%" goto nofile
+set "MOD=%~dp0mod"
+if not exist "%MOD%\winmm.dll" goto nofile
+if not exist "%MOD%\mandy-love.asi" goto nofile
 
 set "WHERE=%~1"
 if not defined WHERE goto ask
@@ -12,37 +16,60 @@ goto find
 
 :ask
 echo.
-echo Where is your larp folder? Paste the path of the folder with series-x.cmd (or its bin folder)
+echo Where is your runner? Paste the path of its folder (the one with its exe, or its bin folder)
 echo and press Enter. You can also drag the folder onto this script instead.
 echo.
-set /p "WHERE=larp folder: "
+set /p "WHERE=runner folder: "
 if not defined WHERE goto nowhere
 
 :find
 set "WHERE=%WHERE:"=%"
-set "TARGET="
-if exist "%WHERE%\bin\larp.exe" set "TARGET=%WHERE%\bin"
-if not defined TARGET if exist "%WHERE%\larp.exe" set "TARGET=%WHERE%"
-if not defined TARGET if /i "%~nx1"=="larp.exe" if exist "%~1" set "TARGET=%~dp1"
-if not defined TARGET goto nowhere
-if "%TARGET:~-1%"=="\" set "TARGET=%TARGET:~0,-1%"
+if /i "%WHERE:~-4%"==".exe" for %%F in ("%WHERE%") do set "WHERE=%%~dpF"
+if "%WHERE:~-1%"=="\" set "WHERE=%WHERE:~0,-1%"
 
-copy /y "%FROM%" "%TARGET%\winmm.dll" >nul
-if errorlevel 1 goto nocopy
+rem 1. VISE, beside the runner's exe (CNF and GIMZZY have it in bin\).
+for %%D in ("%WHERE%" "%WHERE%\bin") do if exist "%%~D\vise_core.dll" (
+    if not exist "%%~D\plugins" mkdir "%%~D\plugins"
+    copy /y "%MOD%\mandy-love.asi" "%%~D\plugins\mandy-love.asi" >nul || goto nocopy
+    set "DONE=%%~D\plugins\mandy-love.asi"
+    set "HOW=as a VISE plugin"
+    goto done
+)
+rem 2. A larp runner.
+for %%D in ("%WHERE%" "%WHERE%\bin") do if exist "%%~D\larp.exe" (
+    copy /y "%MOD%\winmm.dll" "%%~D\winmm.dll" >nul || goto nocopy
+    set "DONE=%%~D\winmm.dll"
+    set "HOW=as winmm.dll next to larp.exe"
+    goto done
+)
+rem 3. Darner: its mods folder (DARNER_HOME if set).
+for %%D in ("%WHERE%" "%WHERE%\bin") do if exist "%%~D\darner.exe" (
+    set "MODS=%LOCALAPPDATA%\darner\mods"
+    if defined DARNER_HOME set "MODS=%DARNER_HOME%\mods"
+    goto darner
+)
+goto nowhere
 
+:darner
+if not exist "%MODS%" mkdir "%MODS%"
+copy /y "%MOD%\mandy-love.asi" "%MODS%\mandy-love.dll" >nul || goto nocopy
+set "DONE=%MODS%\mandy-love.dll"
+set "HOW=in Darner's mods folder"
+goto done
+
+:done
 echo.
-echo Installed:  %TARGET%\winmm.dll
+echo Installed %HOW%:
+echo   %DONE%
 echo.
-echo Only one mod can be there as winmm.dll: this replaced any that was there before.
-echo Start the game as usual: Lucia is Mandy.
+echo Start the game as usual: Lucia is Mandy. The log, protagonist-swap.log, is next to that file.
 echo.
 pause
 exit /b 0
 
 :nofile
 echo.
-echo The mod file is not next to this script:
-echo   %FROM%
+echo The mod files are not next to this script (mod\winmm.dll and mod\mandy-love.asi).
 echo Download or unzip the whole repository first, then run this again from that folder.
 echo.
 pause
@@ -50,19 +77,18 @@ exit /b 1
 
 :nowhere
 echo.
-if defined WHERE echo No larp.exe was found there:
+if defined WHERE echo No runner this script knows was found there:
 if defined WHERE echo   %WHERE%
 if not defined WHERE echo No folder was given.
-echo Give the larp folder that holds series-x.cmd, or its bin folder.
+echo It looks for VISE (vise_core.dll), larp.exe or darner.exe, in that folder or its bin folder.
+echo Other runners: install VISE (github.com/letilav0/VISE) into the runner first, then run this again.
 echo.
 pause
 exit /b 1
 
 :nocopy
 echo.
-echo Could not copy the mod to:
-echo   %TARGET%
-echo If the game is running, close it and run this again.
+echo Could not copy the mod there. If the game is running, close it and run this again.
 echo.
 pause
 exit /b 1
