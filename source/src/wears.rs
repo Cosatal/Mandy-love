@@ -178,6 +178,8 @@ pub struct Lead {
     /// "Naked" switched on with its key, and the look made for it this session.
     naked: AtomicBool,
     naked_look: AtomicUsize,
+    /// Frames left to ask the game again for the naked look it refused (its files not loaded yet).
+    naked_retry: AtomicUsize,
     /// The character's body, head and hair the last Lucia's-clothes look was put together on.
     merge_base: Mutex<Pieces>,
     merge_stale: AtomicBool,
@@ -220,6 +222,7 @@ impl Lead {
             merge_redo: Mutex::new(None),
             naked: AtomicBool::new(false),
             naked_look: AtomicUsize::new(0),
+            naked_retry: AtomicUsize::new(0),
             merge_base: Mutex::new(Vec::new()),
             merge_stale: AtomicBool::new(false),
             merge_busy: AtomicBool::new(false),
@@ -1473,9 +1476,12 @@ fn naked_key(lead: &Lead) {
         let Some(look) = lead.naked_made() else { return };
         lead.naked.store(true, Relaxed);
         say(format_args!("{} wears: naked on (=)", lead.name));
-        lead.dress_player(look as usize, "the naked look");
+        if !lead.dress_player(look as usize, "the naked look") {
+            lead.naked_retry.store(300, Relaxed);
+        }
     } else {
         lead.naked.store(false, Relaxed);
+        lead.naked_retry.store(0, Relaxed);
         let back = match lead.merge_current.load(Relaxed) {
             0 => lead.look.load(Relaxed),
             current => current,
@@ -1503,6 +1509,24 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
             lead.skin_retry.store(left - 1, Relaxed);
             if left % 10 == 0 && lead.skin_worn.load(Relaxed) && lead.dress_player(lead.look.load(Relaxed), "the base skin, again") {
                 lead.skin_retry.store(0, Relaxed);
+            }
+        }
+        // The naked look, made and its files asked for ahead of the key (every 120th frame while
+        // there is none), so that the game has them when the key is pressed.
+        if lead.index == 0 && TICKS.load(Relaxed) % 120 == 0 && lead.wearing() && !lead.naked.load(Relaxed) && lead.naked_look.load(Relaxed) == 0 {
+            if let Some(look) = lead.naked_made() {
+                ask_files(lead.number.load(Relaxed) as u32, look as usize);
+            }
+        }
+        // The naked look, refused while its files loaded: asked again, every fifth frame.
+        let left = lead.naked_retry.load(Relaxed);
+        if left > 0 {
+            lead.naked_retry.store(left - 1, Relaxed);
+            let naked = lead.naked_look.load(Relaxed);
+            if !lead.naked.load(Relaxed) || naked == 0 {
+                lead.naked_retry.store(0, Relaxed);
+            } else if left % 5 == 0 && lead.dress_player(naked, "the naked look, again") {
+                lead.naked_retry.store(0, Relaxed);
             }
         }
         // A Lucia's-clothes look, put on again while it is still the one she wears.
