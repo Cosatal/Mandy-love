@@ -1,4 +1,4 @@
-//! The Protagonist Swap mod, a standalone DLL (grown out of the Vicky mod): it loads into the
+﻿//! The Protagonist Swap mod, a standalone DLL (grown out of the Vicky mod): it loads into the
 //! runtime (Darner or larp/CNF), finds the game's image in memory, places its hooks ("a lead
 //! wears", `wears`), and reads its settings from `protagonist-swap.ini` (`settings`). This
 //! build offers Mandy alone, in place of Lucia, and has no menu (the F5 menu was cut). `datapatch`
@@ -21,6 +21,7 @@ mod mem;
 mod roster;
 mod settings;
 mod wears;
+mod zrox;
 
 use std::ffi::c_void;
 use std::io::Write;

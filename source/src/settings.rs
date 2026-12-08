@@ -76,6 +76,13 @@ static RESTORE: AtomicBool = AtomicBool::new(false);
 /// game has them, so that no scene shows the same character twice. On by default in the
 /// Mandy-only build (Mandy's own story scenes show Lucia in her place).
 static PLACES: AtomicBool = AtomicBool::new(true);
+/// "Lucia's clothes" (Mandy Love): an outfit of Lucia's own is put on Mandy's body, clothes
+/// only, while the wardrobe is on (`wears::Lead::clothes_merged`). On unless the file says off.
+static LUCIA_CLOTHES: AtomicBool = AtomicBool::new(true);
+
+pub fn lucia_clothes() -> bool {
+    LUCIA_CLOTHES.load(Relaxed)
+}
 /// Whether Lucia has ever played as another character with this settings file. Only then does
 /// the mod give her her own look back when she is herself again (`wears::Lead::worn`, "the way
 /// back"). Before alpha 1.3.1 that ran for everyone, also with nothing chosen yet: a report of
@@ -129,6 +136,7 @@ const HEAD: &str = "\
 ; mod: on, or off (both leads as the game has them; set off, save and load once before removing the mod).
 ; lucia: mandy, or lucia (herself).   lucia_look: Mandy's outfit, from 0 (she has 9).
 ; wardrobe: off (always the look above) or on (the game's wardrobe, barber and shops on Mandy).
+; lucia_clothes: on, Lucia's own outfits (the save's, the story's) go on Mandy's body, clothes only (needs wardrobe = on); off, Mandy's own outfit in their place.
 ; jason, jason_look, jason_wardrobe: Jason stays himself in this build.
 ; swap_places: on, Mandy's own place in the story is shown as Lucia (no doubles in scenes); off, as the game has them.
 ; lucia_body, jason_body: own (keep it so; theirs is experimental and not offered).
@@ -142,11 +150,12 @@ pub fn file() -> Option<PathBuf> {
 fn text_now() -> String {
     let head: String = HEAD.lines().map(|l| format!("{l}\r\n")).collect();
     format!(
-        "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_body = {}\r\n",
+        "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\nlucia_clothes = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_body = {}\r\n",
         if restore() { "off" } else { "on" },
         character(0).id,
         look(0),
         if wardrobe(0) == Wardrobe::Off { "off" } else { "on" },
+        if lucia_clothes() { "on" } else { "off" },
         character(1).id,
         look(1),
         if wardrobe(1) == Wardrobe::Off { "off" } else { "on" },
@@ -160,11 +169,12 @@ fn text_now() -> String {
 
 fn summary() -> String {
     format!(
-        "settings: mod {}, Lucia as {} look {}, wardrobe {:?}, Jason as {} look {}, wardrobe {:?}, swap places {}",
+        "settings: mod {}, Lucia as {} look {}, wardrobe {:?}, Lucia's clothes {}, Jason as {} look {}, wardrobe {:?}, swap places {}",
         if restore() { "OFF" } else { "ON" },
         character(0).name,
         look(0),
         wardrobe(0),
+        if lucia_clothes() { "ON" } else { "OFF" },
         character(1).name,
         look(1),
         wardrobe(1),
@@ -201,6 +211,7 @@ pub fn reload() -> Option<String> {
             ),
             "jason_wardrobe" => WARDROBE[1].store(if matches!(v.as_str(), "off" | "0") { 0 } else { 1 }, Relaxed),
             "swap_places" => PLACES.store(matches!(v.as_str(), "on" | "1"), Relaxed),
+            "lucia_clothes" => LUCIA_CLOTHES.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
             "lucia_body" => BODY[0].store(v == "theirs", Relaxed),
             "jason_body" => BODY[1].store(v == "theirs", Relaxed),
             "lucia_was_swapped" => {

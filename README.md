@@ -20,6 +20,7 @@ The mod finds the game in memory by itself, so it does not depend on the runner.
 
 - **Lucia is Mandy** everywhere the game shows Lucia: in the world, in missions, in cutscenes. Mandy keeps Lucia's moves, phone and missions.
 - **Swap places is on:** in the scenes where Mandy appears as herself, the game shows Lucia in her place, so Mandy is never there twice.
+- **Mandy in Lucia's clothes:** Mandy wears the outfits the game gives Lucia (the save's, the story's: the orange jumpsuit in prison...), in game and in cutscenes, with her own face, hair and body. Which pieces are clothes comes from the Z-ROX item tables (KLVS and Z-ROX), as in the Modmee Character Editor.
 - **Jason stays Jason.**
 - **No menu, no list.** The original mod's F5 menu and its 312 characters are gone.
 - Voices stay as they are.
@@ -50,6 +51,7 @@ At the first start the mod writes `protagonist-swap.ini` next to its own file (`
 |---|---|
 | `lucia_look = 0` | Mandy's own outfit, from `0` to `8`. |
 | `wardrobe = on` | `on`: the game's wardrobe, barber and shops dress Mandy. `off`: she always wears the outfit above. |
+| `lucia_clothes = on` | `on`: Lucia's own outfits go on Mandy, clothes only (needs `wardrobe = on`). `off`: Mandy's own outfit in their place. |
 | `swap_places = on` | `off`: Mandy's own story scenes show her twice. |
 | `mod = on` | `off`: Lucia is Lucia again. |
 
@@ -92,6 +94,8 @@ GPL-3.0-or-later (see `LICENSE`), like the mod it comes from. The complete sourc
 - **Protagonist Swap Mod** by [Sweet-Victory](https://github.com/Sweet-Victory/protagonist-swap-mod): everything this mod does.
 - Its hook mechanism is ported from Darner (`callhook`, by TrustNo1 and Darner's contributors).
 - Model keys from Menyoo DX12 3.1.0's names.json (MIT).
+- **KLVS and Z-ROX**: the item tables in `source\src\zrox.rs` (which pieces are clothes and which are face, hair and body), GPL-3.0-or-later; see `source\NOTICE-Z-ROX.md`.
+- **[Modmee Character Editor](https://github.com/Modmee/modmee-character-editor)** (GPL-3.0): the way Lucia's clothes are put on another character, ported to Rust here.
 
 ---
 
@@ -109,8 +113,10 @@ C'est une version « Mandy seule » du [Protagonist Swap Mod](https://github.com
 2. Glisse le dossier de ton runner (celui avec son exe, ou son dossier `bin`) sur **`Install.cmd`**. Il choisit tout seul : VISE s'il est installé, sinon `larp.exe`, sinon `darner.exe`. Un autre runner sans VISE : installe d'abord VISE dedans.
 3. Lance le jeu, charge ta save, **sauvegarde puis recharge une fois** pour que la garde-robe habille Mandy.
 
-**Réglages** dans `protagonist-swap.ini`, à côté du fichier du mod (créé au premier lancement, relu chaque seconde) : `lucia_look` (tenue de Mandy, 0 à 8), `wardrobe` (on/off), `swap_places` (on/off), `mod = off` pour retrouver Lucia.
+**Réglages** dans `protagonist-swap.ini`, à côté du fichier du mod (créé au premier lancement, relu chaque seconde) : `lucia_look` (tenue de Mandy, 0 à 8), `wardrobe` (on/off), `lucia_clothes` (on : Mandy porte les tenues de Lucia, combinaison de prison comprise, avec son visage et ses cheveux ; off : sa propre tenue), `swap_places` (on/off), `mod = off` pour retrouver Lucia.
 
 **Désinstaller** : `mod = off`, sauvegarde, recharge, joue Lucia et Jason une fois chacun, sauvegarde, puis supprime le fichier du mod (`winmm.dll`, `mandy-love.asi` ou `mandy-love.dll`). Sinon ta save garde les vêtements de Mandy.
 
 **Un problème ?** Envoie `protagonist-swap.log`.
+
+**Crédits** : Sweet-Victory (Protagonist Swap Mod), **KLVS et Z-ROX** (tables d'objets, GPL-3.0, voir `source\NOTICE-Z-ROX.md`), [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor) (GPL-3.0), Darner (`callhook`), Menyoo (names.json).
