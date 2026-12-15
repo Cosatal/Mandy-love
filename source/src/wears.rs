@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use crate::hook::{self, Patch, Regs};
+use crate::look_items;
 use crate::mem;
 use crate::settings::{self, Wardrobe};
 use crate::zrox;
@@ -74,6 +75,22 @@ const MOST_LOOKS: usize = 128;
 /// chest's surface"), and the version the user chose then (test E) kept it.
 const VICKI_KEY: u64 = 0x6307_3d1e_e4a0_783a;
 const BASE_SKIN_OFF: [u32; 4] = [0x5981_b546, 0x5445_1fcd, 0x11a1_bdcf, 0xb987_1841];
+/// Mandy, and her base skin, made the same way (look number 9, after her 0 to 8): her first look
+/// without its clothes. Six of the seven are garments in the Z-ROX tables; `9a933fc0` is in none,
+/// but comes and goes with those six (log of 2026-12-15 08:01:43, an outfit of these clothes with
+/// no body) and is not among the pieces all her looks share. 32 of 39 pieces are left: her head,
+/// body, skin, hair, make-up and nails.
+const MANDY_KEY: u64 = 0x9546_0bfd_b390_7738;
+const MANDY_SKIN_OFF: [u32; 7] = [
+    0xf7b4_7268, 0xbcb9_eef9, 0x4c86_26cc, 0x2bef_8f94, 0x00f9_06ae, 0xe043_fc8f, 0x9a93_3fc0,
+];
+/// The parts of Lucia's person the game puts into an outfit of the save before the worn look's
+/// files are there (the same thirteen in all three such outfits of 2026-12-15, with clothes or
+/// with none): never clothes, never the player's choice for the character.
+const LUCIA_PARTS: [u32; 13] = [
+    0x3f39_c350, 0x535c_3858, 0x4a8d_f156, 0x3845_e72b, 0x55bc_168d, 0x01f8_3d44, 0x9187_134f, 0x9c73_231c,
+    0xc16b_785b, 0x0a47_80c5, 0x2fed_94f6, 0xa7a7_2c36, 0x876b_0142,
+];
 
 const LUCIA_KEY: u64 = 0x6b13_b6b4_3f95_9856;
 const JASON_KEY: u64 = 0xfbf1_dae4_1545_b75d;
@@ -183,6 +200,9 @@ pub struct Lead {
     /// The character's body, head and hair the last Lucia's-clothes look was put together on.
     merge_base: Mutex<Pieces>,
     merge_stale: AtomicBool,
+    /// What the player chose for her at a mirror or in a shop (hair, make-up, nails ...), as the
+    /// last outfit put together on her body had it: a story outfit on Lucia's body gets it too.
+    chosen: Mutex<Pieces>,
     merge_busy: AtomicBool,
     merge_said: Mutex<Vec<(u32, u32)>>,
 }
@@ -225,6 +245,7 @@ impl Lead {
             naked_retry: AtomicUsize::new(0),
             merge_base: Mutex::new(Vec::new()),
             merge_stale: AtomicBool::new(false),
+            chosen: Mutex::new(Vec::new()),
             merge_busy: AtomicBool::new(false),
             merge_said: Mutex::new(Vec::new()),
         }
@@ -235,7 +256,7 @@ static LEADS: [Lead; settings::LEADS] = [Lead::new(0, "Lucia", LUCIA_KEY), Lead:
 
 /// How many looks the mod adds to those of the character a lead is to wear: Vicki's base skin.
 pub fn extra_looks(lead: usize) -> usize {
-    usize::from(settings::character(lead).key == VICKI_KEY)
+    usize::from(matches!(settings::character(lead).key, VICKI_KEY | MANDY_KEY))
 }
 
 fn at(rva: usize) -> usize {
@@ -311,6 +332,16 @@ const LUCIA_FACE: [u32; 13] = [
     0x9b09_8d4e, 0x144e_6ee3, 0x2e50_b2e8, 0x5305_781b, 0x776b_20b8, 0xadb2_06b7, 0x9a20_772d, 0x72c8_3830, 0x07d2_7af3, 0x492e_ee75,
     0x1058_a252, 0x02b8_4ee7, 0xafa8_b4c2,
 ];
+
+/// The hair, make-up, nails ... of an outfit that are not the worn look's own nor Lucia's face.
+fn chosen_of(pieces: &[(u32, u32)], base: &[(u32, u32)]) -> Pieces {
+    pieces
+        .iter()
+        .filter(|p| !zrox::is_wearable(p.0) && look_items::is_chosen_look(p.0) && !LUCIA_BODY.contains(&p.0) && !LUCIA_FACE.contains(&p.0) && !LUCIA_PARTS.contains(&p.0))
+        .filter(|p| !base.iter().any(|b| b.0 == p.0))
+        .copied()
+        .collect()
+}
 
 /// Has the game load a look's files for a model, as its make-the-player routine does.
 fn ask_files(number: u32, look: usize) {
@@ -402,7 +433,7 @@ impl Lead {
         // (Vicki's base skin); if that cannot be made, her last look.
         let asked = settings::look(self.index).min(count - 1 + extra_looks(self.index));
         let skin = if asked == count { self.base_skin(other.number, count, filed) } else { None };
-        let index = if skin.is_some() { count } else { asked.min(count - 1) };
+        let index = if skin.is_some() { count } else if asked == count { self.skin_from(count) } else { asked.min(count - 1) };
         let new = skin.unwrap_or_else(|| look_of(other.number, index).0);
         let look = match self.look.load(Relaxed) {
             0 => {
@@ -476,7 +507,7 @@ impl Lead {
         let count = self.looks.load(Relaxed).max(1);
         let asked = settings::look(self.index).min(count - 1 + extra_looks(self.index));
         let skin = if asked == count { self.base_skin(other.number, count, self.filed.load(Relaxed) as u32) } else { None };
-        let index = if skin.is_some() { count } else { asked.min(count - 1) };
+        let index = if skin.is_some() { count } else if asked == count { self.skin_from(count) } else { asked.min(count - 1) };
         let new = match skin {
             Some(made) => made,
             None => {
@@ -514,12 +545,19 @@ impl Lead {
         if self.skin_worn.load(Relaxed) { self.skin_files.load(Relaxed) } else { self.look.load(Relaxed) }
     }
 
+    /// The look the base skin is made of: Mandy's first, Vicki's last.
+    fn skin_from(&self, count: usize) -> usize {
+        if settings::character(self.index).key == MANDY_KEY { 0 } else { count - 1 }
+    }
+
     /// Vicki's base skin (see [`BASE_SKIN_OFF`]): her last look's pieces without the five, put
     /// together by the game's composer in a state of ours, which the look lives in until it is
     /// made again. `None`: it could not be made now.
     fn base_skin(&self, number: u32, count: usize, filed: u32) -> Option<[u8; 16]> {
         let who = settings::character(self.index).name;
-        let (last, _) = look_of(number, count - 1);
+        let from = self.skin_from(count);
+        let off: &[u32] = if settings::character(self.index).key == MANDY_KEY { &MANDY_SKIN_OFF } else { &BASE_SKIN_OFF };
+        let (last, _) = look_of(number, from);
         let files = match self.skin_files.load(Relaxed) {
             0 => {
                 let fresh: &'static mut [u8; 16] = Box::leak(Box::new([0u8; 16]));
@@ -532,10 +570,10 @@ impl Lead {
         unsafe { std::ptr::copy_nonoverlapping(last.as_ptr(), files as *mut u8, 12) };
         ask_files(self.number.load(Relaxed) as u32, files);
         let Some(whole) = look_pieces(files as u64).filter(|p| !p.is_empty()) else {
-            say(format_args!("{} wears: {who}'s base skin: the pieces of look {} could not be read: not made", self.name, count - 1));
+            say(format_args!("{} wears: {who}'s base skin: the pieces of look {} could not be read: not made", self.name, from));
             return None;
         };
-        let pieces: Pieces = whole.iter().filter(|p| !BASE_SKIN_OFF.contains(&p.0)).copied().collect();
+        let pieces: Pieces = whole.iter().filter(|p| !off.contains(&p.0)).copied().collect();
         let c = composer();
         let mut out = Sixteen([0; 16]);
         let (place, blocks) = (Sixteen([0; 16]), [[0u8; 32]; 2]);
@@ -582,7 +620,7 @@ impl Lead {
         say(format_args!(
             "{} wears: {who}'s base skin: look {} has {} pieces, {} left out, {} put together: {}",
             self.name,
-            count - 1,
+            from,
             whole.len(),
             whole.len() - pieces.len(),
             pieces.len(),
@@ -739,12 +777,48 @@ impl Lead {
                 let on_merged = pieces.as_ref().is_some_and(|p| {
                     self.merge_base.lock().is_ok_and(|b| !b.is_empty() && b.iter().filter(|x| p.contains(x)).count() * 3 >= b.len() * 2)
                 });
+                // The character's body is in it: what is others is her hair, make-up, nails or clothes,
+                // and those the player chose. Left as it is. (Made again, it lost the chosen hair.)
+                // Only the body's own pieces are counted: in night clothes, with her make-up changed,
+                // an outfit holds 22 to 25 of the worn look's 39 pieces and was taken for one without
+                // a body, so she went to bed in her first outfit and hair (log of 2026-12-15
+                // 08:36:53). Of the 26 body pieces every such outfit holds 21 or more, the real
+                // ones without a body 3 or 4.
+                let has_body = !hers
+                    && pieces.as_ref().is_some_and(|p| {
+                        self.wearing_pieces.lock().is_ok_and(|w| {
+                            let body = || w.iter().filter(|x| !zrox::is_wearable(x.0) && !look_items::is_chosen_look(x.0));
+                            let (of, held) = (body().count(), body().filter(|x| p.contains(x)).count());
+                            of > 0 && held * 3 >= of * 2
+                        })
+                    });
+                // With Lucia's parts beside it (an outfit put together while the files were loading):
+                // made again without them.
+                let mixed = pieces.as_ref().is_some_and(|p| p.iter().filter(|x| LUCIA_PARTS.contains(&x.0)).count() >= 8);
+                if has_body && mixed {
+                    if let Some(look) = self.clothes_merged(appearance, true) {
+                        return Some(look);
+                    }
+                }
+                if has_body {
+                    if let (Some(p), Ok(w), Ok(mut c)) = (pieces.as_ref(), self.wearing_pieces.lock(), self.chosen.lock()) {
+                        *c = chosen_of(p, &w);
+                    }
+                    return None;
+                }
                 if on_merged && !hers {
                     if let Some(look) = self.clothes_merged(appearance, true) {
                         return Some(look);
                     }
                 }
-                let bodiless = pieces.is_some() && of > 0 && !hers && !on_merged && held * 3 < of * 2;
+                let bodiless = pieces.is_some() && of > 0 && !hers && !has_body && !on_merged;
+                // Its clothes on the character's body; the worn look alone (the base skin: no clothes
+                // at all) only if that cannot be made.
+                if bodiless && self.index == 0 {
+                    if let Some(look) = self.clothes_merged(appearance, true) {
+                        return Some(look);
+                    }
+                }
                 let through = match mode {
                     Wardrobe::On => !bodiless,
                     _ => !hers && !bodiless,
@@ -800,13 +874,19 @@ impl Lead {
     /// `rebuilt`: an outfit the game put together on such a look (it holds the character's body
     /// and may hold Lucia's hair back, seen 2026-12-08): made again the same way.
     fn clothes_merged(&self, appearance: u64, rebuilt: bool) -> Option<u64> {
-        if self.index != 0 || self.merge_hold.load(Relaxed) || !settings::lucia_clothes() || settings::wardrobe(0) == Wardrobe::Off || self.skin_worn.load(Relaxed) {
+        if self.index != 0 || self.merge_hold.load(Relaxed) || !settings::lucia_clothes() || settings::wardrobe(0) == Wardrobe::Off {
             return None;
         }
         let (id, filed) = (mem::u32(appearance as usize)?, mem::u32(appearance as usize + 4)?);
         // The worn look's id and filed hash: another lucia_look makes the outfit again.
         let worn = mem::u64(self.look.load(Relaxed)).unwrap_or(0);
-        let key = (id, filed, worn);
+        // An outfit on Lucia's body is made again when the chosen hair or make-up has changed.
+        let chosen_mark = if rebuilt {
+            0
+        } else {
+            self.chosen.lock().ok()?.iter().fold(0u64, |h, p| (h ^ u64::from(p.0) ^ (u64::from(p.1) << 32)).wrapping_mul(0x0100_0000_01b3))
+        };
+        let key = (id, filed, worn ^ chosen_mark);
         if !self.merge_stale.load(Relaxed) {
             if let Some(look) = self.merge_made.lock().ok()?.iter().find(|m| m.0 == key).map(|m| m.1) {
                 return Some(look as u64);
@@ -822,6 +902,24 @@ impl Lead {
         // look everything but her clothing. Guessing it from the pieces (2026-12-08) took Lucia's
         // prison bun for clothes and Mandy's necklace for hair.
         let base: Pieces = self.wearing_pieces.lock().ok()?.iter().filter(|p| !zrox::is_wearable(p.0)).copied().collect();
+        // An outfit the game put together on her body holds the hair, make-up and nails the player
+        // chose for her, in place of those of the worn look: they stay. Without this the worn look's
+        // own hair went over every hairstyle chosen at the mirror (log of 2026-12-15).
+        let chosen: Pieces = if rebuilt {
+            let mut now = chosen_of(&pieces, &base);
+            // No hair in it at all: an outfit without her person. What was chosen before stays.
+            if !pieces.iter().any(|p| look_items::is_hair(p.0)) {
+                let before = self.chosen.lock().map(|c| c.clone()).unwrap_or_default();
+                now.extend(before.iter().filter(|b| !pieces.iter().any(|p| p.0 == b.0)).copied());
+            }
+            if let Ok(mut c) = self.chosen.lock() {
+                c.clone_from(&now);
+            }
+            now
+        } else {
+            self.chosen.lock().ok()?.clone()
+        };
+        let other_hair = chosen.iter().any(|p| look_items::is_hair(p.0));
         // Her pieces in no table are kept too, as Modmee does (keep_unknown): the prison jumpsuit
         // afbc682d and 6f49ee5a is in none (seen 2026-12-08). They go first, the character's
         // look over them (her eyes and skin, where Lucia's unknown pieces hold the same place),
@@ -834,6 +932,9 @@ impl Lead {
                     && !LUCIA_BODY.contains(&p.0)
                     && !LUCIA_FACE.contains(&p.0)
                     && !base.iter().any(|b| b.0 == p.0)
+                    && !look_items::is_hair(p.0)
+                    && !LUCIA_PARTS.contains(&p.0)
+                    && !chosen.iter().any(|c| c.0 == p.0)
             })
             .copied()
             .collect();
@@ -845,7 +946,9 @@ impl Lead {
         if base.is_empty() || clothes.is_empty() {
             return None;
         }
-        let all: Pieces = unknown.iter().chain(base.iter()).chain(wearable.iter()).copied().collect();
+        // `merge_base` keeps the whole worn look; only what is put together leaves its hair out.
+        let person = base.iter().filter(|p| !(other_hair && look_items::is_hair(p.0)));
+        let all: Pieces = unknown.iter().chain(person).chain(chosen.iter()).chain(wearable.iter()).copied().collect();
         let (look, count) = self.compose(&all, filed);
         let out = look.map_or([0u8; 12], |l| {
             let mut b = [0u8; 12];
@@ -862,7 +965,7 @@ impl Lead {
         });
         if first {
             say(format_args!(
-                "{} wears: Lucia's clothes: her outfit id {id:#010x} filed {filed:#010x} has {} pieces, {} of them her body; {} of the worn look + {} clothes put together into {} pieces: {}; the clothes: {}",
+                "{} wears: Lucia's clothes: her outfit id {id:#010x} filed {filed:#010x} has {} pieces, {} of them her body; {} of the worn look + {} clothes put together into {} pieces: {}; the clothes: {}; chosen hair and make-up: {}",
                 self.name,
                 pieces.len(),
                 pieces.len() - clothes.len(),
@@ -870,7 +973,8 @@ impl Lead {
                 clothes.len(),
                 count,
                 if made { format!("the look made is {:02x?}", &out[..]) } else { "no look came of it, the worn look is put on".to_string() },
-                shown(&clothes)
+                shown(&clothes),
+                shown(&chosen)
             ));
         }
         let look = look?;
@@ -951,7 +1055,7 @@ impl Lead {
             return Some(have as u64);
         }
         // Not in the tables but clothing to the game (Modmee's naked.inc).
-        const MORE_CLOTHING: [u32; 3] = [0x016a_3a89, 0xd4e2_c10d, 0x0800_6a1c];
+        const MORE_CLOTHING: [u32; 4] = [0x016a_3a89, 0xd4e2_c10d, 0x0800_6a1c, 0x9a93_3fc0];
         let bare: Pieces = self.wearing_pieces.lock().ok()?.iter().filter(|p| !zrox::is_wearable(p.0) && !MORE_CLOTHING.contains(&p.0)).copied().collect();
         if bare.is_empty() {
             return None;
@@ -1431,6 +1535,9 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
         // Lucia's clothes: the made look went with the session before too.
         lead.merge_stale.store(true, Relaxed);
         lead.merge_current.store(0, Relaxed);
+        if let Ok(mut c) = lead.chosen.lock() {
+            c.clear();
+        }
         // "Swap places": the lead's own look for the character's model, asked for at once too.
         lead.stand_in_asked.store(false, Relaxed);
         lead.body_asked.store(false, Relaxed);
