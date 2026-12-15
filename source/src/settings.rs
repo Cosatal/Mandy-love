@@ -134,7 +134,7 @@ pub fn swap_places() -> bool {
 const HEAD: &str = "\
 ; The Protagonist Swap mod, Mandy-only build (no menu). Read again every second while the game runs: edit, save, it applies.
 ; mod: on, or off (both leads as the game has them; set off, save and load once before removing the mod).
-; lucia: mandy, or lucia (herself).   lucia_look: Mandy's outfit, from 0 (she has 9).
+; lucia: mandy, or lucia (herself).   lucia_look: Mandy's outfit, from 0 (she has 9; 9 is her base skin, without clothes).
 ; wardrobe: off (always the look above) or on (the game's wardrobe, barber and shops on Mandy).
 ; lucia_clothes: on, Lucia's own outfits (the save's, the story's) go on Mandy's body, clothes only (needs wardrobe = on); off, Mandy's own outfit in their place.
 ; jason, jason_look, jason_wardrobe: Jason stays himself in this build.

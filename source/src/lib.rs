@@ -17,6 +17,7 @@
 mod datapatch;
 mod exports;
 mod hook;
+mod look_items;
 mod mem;
 mod roster;
 mod settings;
