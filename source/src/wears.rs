@@ -190,8 +190,12 @@ pub struct Lead {
     merge_hold: AtomicBool,
     /// A Lucia's-clothes look put on again a moment later, its files loaded by then (seen
     /// 2026-12-08: the diner's grey hoodie, eaba8bc0:a03cdd16, showed as the prison's orange top,
-    /// eaba8bc0:9ed83011, which the look made in its place no longer held): look, when, times left.
-    merge_redo: Mutex<Option<(usize, std::time::Instant, u8)>>,
+    /// eaba8bc0:9ed83011, which the look made in its place no longer held): look, when, times left,
+    /// and the ped dressed with the first word of it (its vtable), to know it is still that ped.
+    /// Not only the player's ped: when Jason is played, Lucia is a ped of the game's beside him
+    /// (2026-12-18: out of prison she kept the orange jumpsuit, and at the bar her new dress
+    /// never showed, the redo having said "the player is not Lucia now" every time).
+    merge_redo: Mutex<Option<(usize, std::time::Instant, u8, u64, u64)>>,
     /// "Naked" switched on with its key, and the look made for it this session.
     naked: AtomicBool,
     naked_look: AtomicUsize,
@@ -480,6 +484,27 @@ impl Lead {
             say(format_args!("  the player is not {} now: it shows when the game next dresses them", self.name));
             return true;
         }
+        self.dress_at(player, look, what)
+    }
+
+    /// Asks the game to dress `ped` in `look` again: the player's ped, or a ped of the game's of
+    /// this lead's model (Lucia beside Jason) if it is still the ped it was, by its first word
+    /// (`vtable`) and its model. Else nothing is done.
+    fn dress_again(&self, ped: u64, vtable: u64, look: usize, what: &str) -> bool {
+        let player = local_player();
+        if ped == 0 || ped == player {
+            return self.dress_player(look, what);
+        }
+        let record = self.record.load(Relaxed) as u64;
+        if ped < 0x1_0000 || vtable < 0x1_0000 || mem::u64(ped as usize) != Some(vtable) || mem::u64(ped as usize + 0x20) != Some(record) {
+            say(format_args!("  the ped at {ped:#x} is no longer {}: {what} is left to the game", self.name));
+            return false;
+        }
+        self.dress_at(ped, look, &format!("{what} (not the player: a ped of the game's)"))
+    }
+
+    /// The game's dress routine for `ped`, as its own wrapper calls it.
+    fn dress_at(&self, player: u64, look: usize, what: &str) -> bool {
         // SAFETY: two of the game's routines with the arguments its own code gives them.
         let (record_of, dress): (OutfitRecordOf, Dress) = unsafe { (std::mem::transmute(at(OUTFIT_RECORD_OF)), std::mem::transmute(at(DRESS))) };
         // SAFETY: as above, on the game's own thread.
@@ -491,7 +516,7 @@ impl Lead {
         let blocks = [[0u8; 32]; 2];
         // SAFETY: as above; the blocks are ours and empty.
         let done = unsafe { dress(player, look as *const u8, 2, token, blocks[0].as_ptr(), blocks[1].as_ptr()) };
-        say(format_args!("  the game was asked to dress the player's ped at {player:#x} in {what}: {}", if done != 0 { "taken" } else { "refused" }));
+        say(format_args!("  the game was asked to dress the ped at {player:#x} in {what}: {}", if done != 0 { "taken" } else { "refused" }));
         done != 0
     }
 
@@ -1411,7 +1436,8 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
             if lead.merge_made.lock().is_ok_and(|m| m.iter().any(|l| l.1 as u64 == look)) {
                 lead.merge_current.store(look as usize, Relaxed);
                 if let Ok(mut redo) = lead.merge_redo.lock() {
-                    *redo = Some((look as usize, std::time::Instant::now() + std::time::Duration::from_millis(1500), 2));
+                    let vtable = mem::u64(regs.rcx as usize).unwrap_or(0);
+                    *redo = Some((look as usize, std::time::Instant::now() + std::time::Duration::from_millis(1500), 2, regs.rcx, vtable));
                 }
             }
             wears_said(lead, if wearing { "dressed in the other look" } else { "dressed in their own default look" }, regs.rdx, regs.rcx, regs.ret);
@@ -1631,15 +1657,15 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
         }
         // A Lucia's-clothes look, put on again while it is still the one she wears.
         let due = lead.merge_redo.lock().ok().and_then(|mut r| match *r {
-            Some((look, at, left)) if std::time::Instant::now() >= at => {
-                *r = (left > 1).then(|| (look, at + std::time::Duration::from_millis(2500), left - 1));
-                Some(look)
+            Some((look, at, left, ped, vtable)) if std::time::Instant::now() >= at => {
+                *r = (left > 1).then(|| (look, at + std::time::Duration::from_millis(2500), left - 1, ped, vtable));
+                Some((look, ped, vtable))
             }
             _ => None,
         });
-        if let Some(look) = due {
+        if let Some((look, ped, vtable)) = due {
             if lead.wearing() && !lead.naked.load(Relaxed) && lead.merge_current.load(Relaxed) == look {
-                lead.dress_player(look, "the Lucia's-clothes look, again (its files loaded by now)");
+                lead.dress_again(ped, vtable, look, "the Lucia's-clothes look, again (its files loaded by now)");
             }
         }
         let key = settings::character(lead.index).key;
